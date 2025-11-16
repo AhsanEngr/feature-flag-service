@@ -1,0 +1,24 @@
+task_description: |
+  Task: Add flag prerequisites with depth and cycle detection
+
+  Instructions:
+    Background:
+      Allow flags to declare prerequisites on other flags with a required boolean value.
+      Before evaluating a flag’s rules, evaluate its prerequisites:
+        - If any prerequisite does not meet the required value, short-circuit to default with reason "prerequisite_not_met".
+        - Limit recursion depth to 3 and detect cycles (treat as unmet).
+
+    Tested Requirements:
+      - Admin endpoints to create/list prerequisites:
+        * POST /v1/flags/{env}/{flag}/prerequisites {required_flag_key, required_value}
+        * GET  /v1/flags/{env}/{flag}/prerequisites
+      - Evaluation executes prerequisite graph with depth≤3 and cycle protection
+      - Chain prerequisites: A->B->C success; unmet yields default
+      - Cycle detection: A->B->A treated as unmet
+
+    Technical Requirements:
+      - Add model table flag_prerequisites(required_flag_key, required_value)
+      - Deterministic, no external calls
+
+difficulty: medium
+

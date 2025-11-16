@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
-from app.storage.models import Environment, Flag, Rule, Clause
+from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite
 import re
 import json
 import hashlib
@@ -36,7 +36,70 @@ def evaluate(payload: EvaluateRequest):
         if not flag.enabled:
             return EvaluateResponse(value=flag.default_value, reason="flag_disabled", matched=False, version=flag.version)
 
-        # Evaluate ordered rules with eq/ne clauses
+        # Evaluate prerequisites first (depth-limited, cycle-protected)
+        MAX_DEPTH = 3
+
+        def eval_flag(flag_key: str, depth: int, visited: set[str]) -> bool:
+            if depth > MAX_DEPTH or flag_key in visited:
+                return False
+            visited.add(flag_key)
+            # load flag
+            f = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == flag_key).first()
+            if not f or not f.enabled:
+                return False
+            # prerequisites for f
+            pres = db.query(FlagPrerequisite).filter(FlagPrerequisite.flag_id == f.id).all()
+            for pr in pres:
+                req_ok = eval_flag(pr.required_flag_key, depth + 1, visited)
+                if req_ok != bool(pr.required_value):
+                    return False
+            # if no rules on prereq flag, use default behavior
+            rs = db.query(Rule).filter(Rule.flag_id == f.id).order_by(Rule.order_index.asc()).all()
+            if not rs:
+                return f.default_value
+            # quickly evaluate rules for prereq flag using current attributes
+            for r in rs:
+                cls = db.query(Clause).filter(Clause.rule_id == r.id).all()
+                ok_all = True
+                for cl in cls:
+                    av = payload.attributes.get(cl.attribute)
+                    if av is None:
+                        ok_all = False
+                        break
+                    vals = json.loads(cl.values)
+                    av_cmp = av if cl.case_sensitive else str(av).lower()
+                    if cl.op == "eq":
+                        ok = av_cmp in vals
+                    elif cl.op == "ne":
+                        ok = av_cmp not in vals
+                    elif cl.op == "in":
+                        ok = av_cmp in vals
+                    elif cl.op == "nin":
+                        ok = av_cmp not in vals
+                    elif cl.op == "regex":
+                        try:
+                            flags = 0 if cl.case_sensitive else re.IGNORECASE
+                            compiled = [re.compile(str(p), flags=flags) for p in vals]
+                            ok = any(rx.search(str(av)) is not None for rx in compiled)
+                        except re.error:
+                            ok = False
+                    else:
+                        ok = False
+                    if not ok:
+                        ok_all = False
+                        break
+                if ok_all:
+                    return bool(r.variation_when_matched)
+            return f.default_value
+
+        # Check prerequisites for target flag
+        prereqs = db.query(FlagPrerequisite).filter(FlagPrerequisite.flag_id == flag.id).all()
+        for pr in prereqs:
+            result = eval_flag(pr.required_flag_key, 1, set())
+            if result != bool(pr.required_value):
+                return EvaluateResponse(value=flag.default_value, reason="prerequisite_not_met", matched=False, version=flag.version)
+
+        # Evaluate ordered rules with clauses
         rules = db.query(Rule).filter(Rule.flag_id == flag.id).order_by(Rule.order_index.asc()).all()
         attrs = payload.attributes or {}
 

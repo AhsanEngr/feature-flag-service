@@ -54,3 +54,12 @@ class Clause(Base):
 
     rule = relationship("Rule", back_populates="clauses")
 
+class FlagPrerequisite(Base):
+    __tablename__ = "flag_prerequisites"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    flag_id: Mapped[int] = mapped_column(ForeignKey("flags.id"))
+    required_flag_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    required_value: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    # No backrefs needed for evaluation
+

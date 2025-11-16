@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
-from app.storage.models import Environment, Flag, Rule, Clause
+from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite
 import re
 import json
 
@@ -147,6 +147,7 @@ class RuleOut(BaseModel):
     order_index: int
     variation_when_matched: bool
     clauses: List[ClauseOut]
+    percentage_rollout: int | None = None
 
 def _normalize_values(values: List[str], case_sensitive: bool) -> List[str]:
     return values if case_sensitive else [v.lower() for v in values]
@@ -203,6 +204,41 @@ def create_rule(environment: str, flag_key: str, payload: RuleCreate):
             clauses_out.append(ClauseOut(attribute=c.attribute, op=c.op, values=json.loads(c.values), case_sensitive=c.case_sensitive))
 
         return RuleOut(id=rule.id, order_index=rule.order_index, variation_when_matched=rule.variation_when_matched, clauses=clauses_out)
+
+class PrereqCreate(BaseModel):
+    required_flag_key: str = Field(min_length=1, max_length=100, pattern="^[a-z0-9_-]+$")
+    required_value: bool = True
+
+class PrereqOut(BaseModel):
+    required_flag_key: str
+    required_value: bool
+
+@router.post("/flags/{environment}/{flag_key}/prerequisites", response_model=PrereqOut)
+def create_prerequisite(environment: str, flag_key: str, payload: PrereqCreate):
+    init_db()
+    with get_session() as db:
+        env = db.query(Environment).filter(Environment.key == environment).first()
+        if not env:
+            raise HTTPException(status_code=404, detail="Environment not found")
+        flag = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == flag_key).first()
+        if not flag:
+            raise HTTPException(status_code=404, detail="Flag not found")
+        db.add(FlagPrerequisite(flag_id=flag.id, required_flag_key=payload.required_flag_key, required_value=payload.required_value))
+        db.commit()
+        return PrereqOut(required_flag_key=payload.required_flag_key, required_value=payload.required_value)
+
+@router.get("/flags/{environment}/{flag_key}/prerequisites", response_model=List[PrereqOut])
+def list_prerequisites(environment: str, flag_key: str):
+    init_db()
+    with get_session() as db:
+        env = db.query(Environment).filter(Environment.key == environment).first()
+        if not env:
+            raise HTTPException(status_code=404, detail="Environment not found")
+        flag = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == flag_key).first()
+        if not flag:
+            raise HTTPException(status_code=404, detail="Flag not found")
+        pres = db.query(FlagPrerequisite).filter(FlagPrerequisite.flag_id == flag.id).all()
+        return [PrereqOut(required_flag_key=p.required_flag_key, required_value=bool(p.required_value)) for p in pres]
 
 @router.get("/flags/{environment}/{flag_key}/rules", response_model=List[RuleOut])
 def list_rules(environment: str, flag_key: str):
