@@ -1,0 +1,23 @@
+task_description: |
+  Task: Add audit logging for admin writes
+
+  Instructions:
+    Background:
+      Record an audit entry for each admin write:
+        - Environment creation
+        - Flag creation
+        - Rule creation
+        - Prerequisite creation
+      Provide an endpoint to list audit entries with optional filters.
+
+    Tested Requirements:
+      - Model for audit logs with subject_type, subject_key, action, actor, diff, created_at
+      - Writes create an audit entry with a minimal diff object
+      - GET /v1/audits supports subject_type, subject_key, and limit
+
+    Technical Requirements:
+      - Deterministic; no external calls
+      - Reasonable default limit (e.g., 50) and max (e.g., 200)
+
+difficulty: medium
+

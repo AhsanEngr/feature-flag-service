@@ -3,9 +3,12 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
-from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite
+from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite, AuditLog
 import re
 import json
+def _audit(db: Session, subject_type: str, subject_key: str, action: str, diff: dict):
+    db.add(AuditLog(subject_type=subject_type, subject_key=subject_key, action=action, diff=json.dumps(diff)))
+    db.commit()
 
 router = APIRouter()
 
@@ -47,6 +50,7 @@ def create_environment(payload: EnvironmentCreate):
         db.add(env)
         db.commit()
         db.refresh(env)
+        _audit(db, "environment", env.key, "create", {"name": env.name})
         return env
 
 @router.get("/environments", response_model=List[EnvironmentOut])
@@ -77,6 +81,9 @@ def create_flag(payload: FlagCreate):
         db.add(row)
         db.commit()
         db.refresh(row)
+        _audit(db, "flag", f"{env.key}:{row.key}", "create", {
+            "enabled": row.enabled, "default_value": row.default_value
+        })
         return FlagOut(
             environment=env.key,
             key=row.key,
@@ -198,12 +205,22 @@ def create_rule(environment: str, flag_key: str, payload: RuleCreate):
             ))
         db.commit()
         db.refresh(rule)
+        _audit(db, "rule", f"{env.key}:{flag.key}#{rule.id}", "create", {
+            "variation_when_matched": rule.variation_when_matched,
+            "percentage_rollout": rule.percentage_rollout
+        })
 
         clauses_out: List[ClauseOut] = []
         for c in db.query(Clause).filter(Clause.rule_id == rule.id).all():
             clauses_out.append(ClauseOut(attribute=c.attribute, op=c.op, values=json.loads(c.values), case_sensitive=c.case_sensitive))
 
-        return RuleOut(id=rule.id, order_index=rule.order_index, variation_when_matched=rule.variation_when_matched, clauses=clauses_out)
+        return RuleOut(
+            id=rule.id,
+            order_index=rule.order_index,
+            variation_when_matched=rule.variation_when_matched,
+            clauses=clauses_out,
+            percentage_rollout=rule.percentage_rollout,
+        )
 
 class PrereqCreate(BaseModel):
     required_flag_key: str = Field(min_length=1, max_length=100, pattern="^[a-z0-9_-]+$")
@@ -225,6 +242,9 @@ def create_prerequisite(environment: str, flag_key: str, payload: PrereqCreate):
             raise HTTPException(status_code=404, detail="Flag not found")
         db.add(FlagPrerequisite(flag_id=flag.id, required_flag_key=payload.required_flag_key, required_value=payload.required_value))
         db.commit()
+        _audit(db, "prerequisite", f"{env.key}:{flag.key}", "create", {
+            "required_flag_key": payload.required_flag_key, "required_value": payload.required_value
+        })
         return PrereqOut(required_flag_key=payload.required_flag_key, required_value=payload.required_value)
 
 @router.get("/flags/{environment}/{flag_key}/prerequisites", response_model=List[PrereqOut])
@@ -239,6 +259,36 @@ def list_prerequisites(environment: str, flag_key: str):
             raise HTTPException(status_code=404, detail="Flag not found")
         pres = db.query(FlagPrerequisite).filter(FlagPrerequisite.flag_id == flag.id).all()
         return [PrereqOut(required_flag_key=p.required_flag_key, required_value=bool(p.required_value)) for p in pres]
+
+class AuditOut(BaseModel):
+    subject_type: str
+    subject_key: str
+    action: str
+    actor: str
+    diff: dict
+    created_at: str
+
+@router.get("/audits", response_model=List[AuditOut])
+def list_audits(subject_type: str | None = None, subject_key: str | None = None, limit: int = 50):
+    init_db()
+    with get_session() as db:
+        q = db.query(AuditLog).order_by(AuditLog.created_at.desc())
+        if subject_type:
+            q = q.filter(AuditLog.subject_type == subject_type)
+        if subject_key:
+            q = q.filter(AuditLog.subject_key == subject_key)
+        rows = q.limit(max(1, min(200, limit))).all()
+        out: List[AuditOut] = []
+        for r in rows:
+            out.append(AuditOut(
+                subject_type=r.subject_type,
+                subject_key=r.subject_key,
+                action=r.action,
+                actor=r.actor,
+                diff=json.loads(r.diff or "{}"),
+                created_at=r.created_at.isoformat() if r.created_at else ""
+            ))
+        return out
 
 @router.get("/flags/{environment}/{flag_key}/rules", response_model=List[RuleOut])
 def list_rules(environment: str, flag_key: str):
@@ -256,6 +306,12 @@ def list_rules(environment: str, flag_key: str):
             clauses_out: List[ClauseOut] = []
             for c in db.query(Clause).filter(Clause.rule_id == r.id).all():
                 clauses_out.append(ClauseOut(attribute=c.attribute, op=c.op, values=json.loads(c.values), case_sensitive=c.case_sensitive))
-            out.append(RuleOut(id=r.id, order_index=r.order_index, variation_when_matched=r.variation_when_matched, clauses=clauses_out))
+            out.append(RuleOut(
+                id=r.id,
+                order_index=r.order_index,
+                variation_when_matched=r.variation_when_matched,
+                clauses=clauses_out,
+                percentage_rollout=r.percentage_rollout,
+            ))
         return out
 

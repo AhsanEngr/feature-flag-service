@@ -1,0 +1,130 @@
+diff --git a/app/storage/session.py b/app/storage/session.py
+index 0000000..1111111 100644
+--- a/app/storage/session.py
++++ b/app/storage/session.py
+@@
+-from sqlalchemy import create_engine
+-from sqlalchemy.orm import sessionmaker
+-from contextlib import contextmanager
+-import os
+-from app.storage.models import Base
+-
+-DB_PATH = os.environ.get("FLAG_DB_PATH", "flags.sqlite")
+-engine = create_engine(f"sqlite:///{DB_PATH}", future=True)
+-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+-
+-def init_db() -> None:
+-    Base.metadata.create_all(bind=engine)
+-
+-@contextmanager
+-def get_session():
+-    session = SessionLocal()
+-    try:
+-        yield session
+-    finally:
+-        session.close()
++from sqlalchemy import create_engine
++from sqlalchemy.orm import sessionmaker
++from contextlib import contextmanager
++import os
++from app.storage.models import Base
++
++DB_PATH = os.environ.get("FLAG_DB_PATH", "flags.sqlite")
++engine = create_engine(f"sqlite:///{DB_PATH}", future=True)
++# Avoid DetachedInstanceError in FastAPI responses by preventing expiration on commit
++SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True, expire_on_commit=False)
++
++def init_db() -> None:
++    Base.metadata.create_all(bind=engine)
++
++@contextmanager
++def get_session():
++    session = SessionLocal()
++    try:
++        yield session
++    finally:
++        session.close()
+diff --git a/app/storage/models.py b/app/storage/models.py
+index 0000000..1111111 100644
+--- a/app/storage/models.py
++++ b/app/storage/models.py
+@@
+ class AuditLog(Base):
+     __tablename__ = "audit_logs"
+     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+     subject_type: Mapped[str] = mapped_column(String(50), nullable=False)
+     subject_key: Mapped[str] = mapped_column(String(150), nullable=False)
+     action: Mapped[str] = mapped_column(String(30), nullable=False)
+     actor: Mapped[str] = mapped_column(String(100), default="system")
+     diff: Mapped[str] = mapped_column(Text, default="{}")
+     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+diff --git a/app/routes/admin.py b/app/routes/admin.py
+index 0000000..1111111 100644
+--- a/app/routes/admin.py
++++ b/app/routes/admin.py
+@@
+-from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite, AuditLog
++from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite, AuditLog
+@@
++def _audit(db: Session, subject_type: str, subject_key: str, action: str, diff: dict):
++    db.add(AuditLog(subject_type=subject_type, subject_key=subject_key, action=action, diff=json.dumps(diff)))
++    db.commit()
+@@
+         db.refresh(env)
+-        return env
++        _audit(db, "environment", env.key, "create", {"name": env.name})
++        return env
+@@
+         db.refresh(row)
+-        return FlagOut(
++        _audit(db, "flag", f"{env.key}:{row.key}", "create", {
++            "enabled": row.enabled, "default_value": row.default_value
++        })
++        return FlagOut(
+@@
+         db.refresh(rule)
++        _audit(db, "rule", f"{env.key}:{flag.key}#{rule.id}", "create", {
++            "variation_when_matched": rule.variation_when_matched,
++            "percentage_rollout": rule.percentage_rollout
++        })
+@@
+-        db.add(FlagPrerequisite(flag_id=flag.id, required_flag_key=payload.required_flag_key, required_value=payload.required_value))
+-        db.commit()
+-        return PrereqOut(required_flag_key=payload.required_flag_key, required_value=payload.required_value)
++        db.add(FlagPrerequisite(flag_id=flag.id, required_flag_key=payload.required_flag_key, required_value=payload.required_value))
++        db.commit()
++        _audit(db, "prerequisite", f"{env.key}:{flag.key}", "create", {
++            "required_flag_key": payload.required_flag_key, "required_value": payload.required_value
++        })
++        return PrereqOut(required_flag_key=payload.required_flag_key, required_value=payload.required_value)
+@@
++class AuditOut(BaseModel):
++    subject_type: str
++    subject_key: str
++    action: str
++    actor: str
++    diff: dict
++    created_at: str
++
++@router.get("/audits", response_model=List[AuditOut])
++def list_audits(subject_type: str | None = None, subject_key: str | None = None, limit: int = 50):
++    init_db()
++    with get_session() as db:
++        q = db.query(AuditLog).order_by(AuditLog.created_at.desc())
++        if subject_type:
++            q = q.filter(AuditLog.subject_type == subject_type)
++        if subject_key:
++            q = q.filter(AuditLog.subject_key == subject_key)
++        rows = q.limit(max(1, min(200, limit))).all()
++        out: List[AuditOut] = []
++        for r in rows:
++            out.append(AuditOut(
++                subject_type=r.subject_type,
++                subject_key=r.subject_key,
++                action=r.action,
++                actor=r.actor,
++                diff=json.loads(r.diff or "{}"),
++                created_at=r.created_at.isoformat() if r.created_at else ""
++            ))
++        return out
+
