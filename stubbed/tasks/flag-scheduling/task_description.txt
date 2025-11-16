@@ -1,0 +1,10 @@
+task_description: |
+  Task: Add flag scheduling with start/end window in which the flag is active
+
+  Implement:
+    - start_at and end_at stored on flags (ISO8601 in admin)
+    - Admin create/patch accepts these fields; null clears
+    - Evaluation inactive outside window (return default)
+
+difficulty: medium
+

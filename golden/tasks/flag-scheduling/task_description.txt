@@ -1,0 +1,21 @@
+task_description: |
+  Task: Add flag scheduling with start/end window in which the flag is active
+
+  Instructions:
+    Storage:
+      - Add optional start_at and end_at to flags
+    Admin:
+      - Accept start_at/end_at (ISO8601) on create and patch; allow clearing by sending null
+    Evaluation:
+      - Active when (start_at is None or now >= start_at) and (end_at is None or now < end_at)
+      - Outside window, evaluate as disabled (return default with reason `scheduled_window_inactive`)
+
+  Tested requirements:
+    - Before start -> default and reason
+    - At start (inclusive) -> active
+    - Before end (exclusive) -> active; at end -> default
+    - Only end_at in past disables
+    - Clearing schedule restores normal behavior
+
+difficulty: medium
+

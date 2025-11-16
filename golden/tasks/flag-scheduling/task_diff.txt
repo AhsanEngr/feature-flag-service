@@ -1,0 +1,99 @@
+diff --git a/app/storage/models.py b/app/storage/models.py
+index 0000000..1111111 100644
+--- a/app/storage/models.py
++++ b/app/storage/models.py
+@@
+ class Flag(Base):
+@@
+-    version: Mapped[int] = mapped_column(Integer, default=1)
++    version: Mapped[int] = mapped_column(Integer, default=1)
+     start_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+     end_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+@@
+ 
+diff --git a/app/routes/admin.py b/app/routes/admin.py
+index 0000000..1111111 100644
+--- a/app/routes/admin.py
++++ b/app/routes/admin.py
+@@
+ class FlagCreate(BaseModel):
+@@
+     default_value: Optional[bool] = False
+     start_at: Optional[str] = None  # ISO8601
+     end_at: Optional[str] = None    # ISO8601
+@@
+         row = Flag(
+@@
+             default_value=bool(payload.default_value) if payload.default_value is not None else False,
+             version=1,
+         )
+         # parse schedule if provided
+         from datetime import datetime
+         if payload.start_at:
+             try:
+                 row.start_at = datetime.fromisoformat(payload.start_at)
+             except Exception:
+                 pass
+         if payload.end_at:
+             try:
+                 row.end_at = datetime.fromisoformat(payload.end_at)
+             except Exception:
+                 pass
+@@
+ class FlagUpdate(BaseModel):
+@@
+     default_value: Optional[bool] = None
+     start_at: Optional[str] = None
+     end_at: Optional[str] = None
+@@
+-        provided_any = (payload.name is not None) or (payload.enabled is not None) or (payload.default_value is not None) or (payload.start_at is not None) or (payload.end_at is not None)
+-        # schedule changes
+-        if payload.start_at is not None:
++        # schedule changes; detect explicit field presence via model_fields_set (pydantic v2)
++        fields_set = getattr(payload, "model_fields_set", set())
++        provided_any = (
++            (payload.name is not None) or
++            (payload.enabled is not None) or
++            (payload.default_value is not None) or
++            ("start_at" in fields_set) or
++            ("end_at" in fields_set)
++        )
++        if "start_at" in fields_set:
+             from datetime import datetime
+             try:
+                 new_start = datetime.fromisoformat(payload.start_at) if payload.start_at else None
+             except Exception:
+                 new_start = None
+             if new_start != getattr(row, "start_at", None):
+                 row.start_at = new_start
+                 changed["start_at"] = payload.start_at
+-        if payload.end_at is not None:
++        if "end_at" in fields_set:
+             from datetime import datetime
+             try:
+                 new_end = datetime.fromisoformat(payload.end_at) if payload.end_at else None
+             except Exception:
+                 new_end = None
+             if new_end != getattr(row, "end_at", None):
+                 row.end_at = new_end
+                 changed["end_at"] = payload.end_at
+ 
+diff --git a/app/routes/eval.py b/app/routes/eval.py
+index 0000000..1111111 100644
+--- a/app/routes/eval.py
++++ b/app/routes/eval.py
+@@
+-        if not flag.enabled:
+-            return EvaluateResponse(value=flag.default_value, reason="flag_disabled", matched=False, version=flag.version)
++        # scheduling window check: active when (start_at is None or now >= start_at) and (end_at is None or now < end_at)
++        from datetime import datetime
++        now = datetime.utcnow()
++        active_window = True
++        if getattr(flag, "start_at", None) is not None and now < flag.start_at:  # type: ignore
++            active_window = False
++        if getattr(flag, "end_at", None) is not None and now >= flag.end_at:  # type: ignore
++            active_window = False
++        if not flag.enabled or not active_window:
++            reason = "flag_disabled" if not flag.enabled else "scheduled_window_inactive"
++            return EvaluateResponse(value=flag.default_value, reason=reason, matched=False, version=flag.version)
+

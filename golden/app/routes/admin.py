@@ -28,6 +28,8 @@ class FlagCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     enabled: bool = False
     default_value: Optional[bool] = False
+    start_at: Optional[str] = None  # ISO8601
+    end_at: Optional[str] = None    # ISO8601
 
 class FlagOut(BaseModel):
     environment: str
@@ -78,6 +80,18 @@ def create_flag(payload: FlagCreate):
             default_value=bool(payload.default_value) if payload.default_value is not None else False,
             version=1,
         )
+        # parse schedule if provided
+        from datetime import datetime
+        if payload.start_at:
+            try:
+                row.start_at = datetime.fromisoformat(payload.start_at)
+            except Exception:
+                pass
+        if payload.end_at:
+            try:
+                row.end_at = datetime.fromisoformat(payload.end_at)
+            except Exception:
+                pass
         db.add(row)
         db.commit()
         db.refresh(row)
@@ -97,6 +111,8 @@ class FlagUpdate(BaseModel):
     name: Optional[str] = None
     enabled: Optional[bool] = None
     default_value: Optional[bool] = None
+    start_at: Optional[str] = None
+    end_at: Optional[str] = None
 
 @router.patch("/flags/{environment}/{flag_key}", response_model=FlagOut)
 def update_flag(environment: str, flag_key: str, payload: FlagUpdate):
@@ -120,7 +136,33 @@ def update_flag(environment: str, flag_key: str, payload: FlagUpdate):
             row.default_value = bool(payload.default_value)
         # Bump version if any updatable field was provided (even if value equals current),
         # while keeping empty-body (true noop) as no-bump.
-        provided_any = (payload.name is not None) or (payload.enabled is not None) or (payload.default_value is not None)
+        # schedule changes; detect explicit field presence via model_fields_set (pydantic v2)
+        fields_set = getattr(payload, "model_fields_set", set())
+        provided_any = (
+            (payload.name is not None) or
+            (payload.enabled is not None) or
+            (payload.default_value is not None) or
+            ("start_at" in fields_set) or
+            ("end_at" in fields_set)
+        )
+        if "start_at" in fields_set:
+            from datetime import datetime
+            try:
+                new_start = datetime.fromisoformat(payload.start_at) if payload.start_at else None
+            except Exception:
+                new_start = None
+            if new_start != getattr(row, "start_at", None):
+                row.start_at = new_start
+                changed["start_at"] = payload.start_at
+        if "end_at" in fields_set:
+            from datetime import datetime
+            try:
+                new_end = datetime.fromisoformat(payload.end_at) if payload.end_at else None
+            except Exception:
+                new_end = None
+            if new_end != getattr(row, "end_at", None):
+                row.end_at = new_end
+                changed["end_at"] = payload.end_at
         if provided_any:
             if changed:
                 row.version = int(row.version) + 1

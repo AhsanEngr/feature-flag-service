@@ -33,8 +33,17 @@ def evaluate(payload: EvaluateRequest):
         if not flag:
             raise HTTPException(status_code=404, detail="Flag not found")
 
-        if not flag.enabled:
-            return EvaluateResponse(value=flag.default_value, reason="flag_disabled", matched=False, version=flag.version)
+        # scheduling window check: active when (start_at is None or now >= start_at) and (end_at is None or now < end_at)
+        from datetime import datetime
+        now = datetime.utcnow()
+        active_window = True
+        if getattr(flag, "start_at", None) is not None and now < flag.start_at:  # type: ignore
+            active_window = False
+        if getattr(flag, "end_at", None) is not None and now >= flag.end_at:  # type: ignore
+            active_window = False
+        if not flag.enabled or not active_window:
+            reason = "flag_disabled" if not flag.enabled else "scheduled_window_inactive"
+            return EvaluateResponse(value=flag.default_value, reason=reason, matched=False, version=flag.version)
 
         # Evaluate prerequisites first (depth-limited, cycle-protected)
         MAX_DEPTH = 3

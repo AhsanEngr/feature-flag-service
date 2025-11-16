@@ -18,6 +18,7 @@ A small, self-contained backend that manages feature flags (creation, targeting 
 - `admin-delete` — add DELETE endpoints for flags, rules, and prerequisites with audit entries and cascade behavior.
 - `admin-update` — add PATCH to update flag name/enabled/default_value with version bump and audit log.
 - `bulk-evaluate` — add POST `/v1/evaluate/bulk` to evaluate many flags for a single user in one request.
+- `flag-scheduling` — add scheduling window (start_at/end_at) for flags; outside window evaluates as disabled.
 
 Each task has at least 6 tests in both golden and stubbed
 
