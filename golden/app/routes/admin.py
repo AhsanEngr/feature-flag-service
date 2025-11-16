@@ -126,7 +126,7 @@ def get_flag(environment: str, flag_key: str):
 
 class ClauseIn(BaseModel):
     attribute: str = Field(min_length=1, max_length=100, pattern="^[A-Za-z0-9_.-]+$")
-    op: str = Field(pattern="^(eq|ne)$")
+    op: str = Field(pattern="^(eq|ne|in|nin)$")
     values: List[str] = Field(min_items=1, max_items=100)
     case_sensitive: bool = False
 

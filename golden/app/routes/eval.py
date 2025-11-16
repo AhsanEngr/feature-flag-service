@@ -61,6 +61,10 @@ def evaluate(payload: EvaluateRequest):
                     ok = av_cmp in values
                 elif cl.op == "ne":
                     ok = av_cmp not in values
+                elif cl.op == "in":
+                    ok = av_cmp in values
+                elif cl.op == "nin":
+                    ok = av_cmp not in values
                 else:
                     ok = False
                 if not ok:

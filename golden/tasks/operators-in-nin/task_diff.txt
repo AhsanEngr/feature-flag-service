@@ -1,0 +1,28 @@
+diff --git a/app/routes/admin.py b/app/routes/admin.py
+index 0000000..1111111 100644
+--- a/app/routes/admin.py
++++ b/app/routes/admin.py
+@@
+ class ClauseIn(BaseModel):
+     attribute: str = Field(min_length=1, max_length=100, pattern="^[A-Za-z0-9_.-]+$")
+-    op: str = Field(pattern="^(eq|ne)$")
++    op: str = Field(pattern="^(eq|ne|in|nin)$")
+     values: List[str] = Field(min_items=1, max_items=100)
+     case_sensitive: bool = False
+diff --git a/app/routes/eval.py b/app/routes/eval.py
+index 0000000..1111111 100644
+--- a/app/routes/eval.py
++++ b/app/routes/eval.py
+@@
+-                if cl.op == "eq":
++                if cl.op == "eq":
+                     ok = av_cmp in values
+                 elif cl.op == "ne":
+                     ok = av_cmp not in values
++                elif cl.op == "in":
++                    ok = av_cmp in values
++                elif cl.op == "nin":
++                    ok = av_cmp not in values
+                 else:
+                     ok = False
+

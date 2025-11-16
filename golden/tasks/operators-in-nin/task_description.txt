@@ -1,0 +1,26 @@
+task_description: |
+  Task: Add 'in' and 'nin' operators
+
+  Instructions:
+    Background:
+      Extend clause operators to support list membership checks.
+      - in: attribute value is contained in values list
+      - nin: attribute value is not contained in values list
+      Case sensitivity remains controlled per clause via case_sensitive.
+
+    Tested Requirements:
+      - Admin validation accepts op ∈ {eq, ne, in, nin}
+      - Evaluation supports in/nin with the same normalization rules as eq/ne
+      - Mixed rules with eq/ne/in/nin behave deterministically in order
+
+    Expected Functionality:
+      - Values normalized to lowercase when case_sensitive=false
+      - Attribute value lowercased at evaluation when case_sensitive=false
+      - Bounds and patterns unchanged from prior task
+
+    Technical Requirements:
+      - Deterministic; no external calls
+      - Input validation for op values
+
+difficulty: medium
+
