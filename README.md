@@ -16,6 +16,7 @@ A small, self-contained backend that manages feature flags (creation, targeting 
 - `audit-logging` — add audit log model, record admin writes (environment/flag/rule/prerequisite), and expose `/v1/audits` with filters.
 - `export-import` — add GET `/v1/export` and POST `/v1/import` for full configuration round-trip and idempotent imports.
 - `admin-delete` — add DELETE endpoints for flags, rules, and prerequisites with audit entries and cascade behavior.
+- `admin-update` — add PATCH to update flag name/enabled/default_value with version bump and audit log.
 
 Each task has at least 6 tests in both golden and stubbed
 

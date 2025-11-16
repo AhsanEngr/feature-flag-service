@@ -93,6 +93,53 @@ def create_flag(payload: FlagCreate):
             version=row.version,
         )
 
+class FlagUpdate(BaseModel):
+    name: Optional[str] = None
+    enabled: Optional[bool] = None
+    default_value: Optional[bool] = None
+
+@router.patch("/flags/{environment}/{flag_key}", response_model=FlagOut)
+def update_flag(environment: str, flag_key: str, payload: FlagUpdate):
+    init_db()
+    with get_session() as db:
+        env = db.query(Environment).filter(Environment.key == environment).first()
+        if not env:
+            raise HTTPException(status_code=404, detail="Environment not found")
+        row = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == flag_key).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Flag not found")
+        changed: Dict[str, Any] = {}
+        if payload.name is not None and payload.name != row.name:
+            changed["name"] = payload.name
+            row.name = payload.name
+        if payload.enabled is not None and bool(payload.enabled) != bool(row.enabled):
+            changed["enabled"] = bool(payload.enabled)
+            row.enabled = bool(payload.enabled)
+        if payload.default_value is not None and bool(payload.default_value) != bool(row.default_value):
+            changed["default_value"] = bool(payload.default_value)
+            row.default_value = bool(payload.default_value)
+        # Bump version if any updatable field was provided (even if value equals current),
+        # while keeping empty-body (true noop) as no-bump.
+        provided_any = (payload.name is not None) or (payload.enabled is not None) or (payload.default_value is not None)
+        if provided_any:
+            if changed:
+                row.version = int(row.version) + 1
+                db.commit()
+                _audit(db, "flag", f"{env.key}:{row.key}", "update", changed)
+            else:
+                # Provided fields but values unchanged: still bump version to reflect an admin update attempt
+                row.version = int(row.version) + 1
+                db.commit()
+                _audit(db, "flag", f"{env.key}:{row.key}", "update", {"noop_same_values": True})
+        return FlagOut(
+            environment=env.key,
+            key=row.key,
+            name=row.name,
+            enabled=row.enabled,
+            default_value=row.default_value,
+            version=row.version,
+        )
+
 @router.get("/flags", response_model=List[FlagOut])
 def list_flags(environment: str):
     init_db()

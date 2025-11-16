@@ -1,0 +1,14 @@
+task_description: |
+  Task: Add admin update endpoint for flags with version bump and audit
+
+  Implement endpoint:
+    - PATCH /v1/flags/{environment}/{flag_key}
+    Body: any subset of {name, enabled, default_value}
+
+  Expected Behavior:
+    - Applies provided fields; bumps version when any field changes
+    - Writes audit entry with diff
+    - Returns 404 for missing env/flag
+
+difficulty: easy-medium
+
