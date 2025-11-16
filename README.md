@@ -17,6 +17,7 @@ A small, self-contained backend that manages feature flags (creation, targeting 
 - `export-import` — add GET `/v1/export` and POST `/v1/import` for full configuration round-trip and idempotent imports.
 - `admin-delete` — add DELETE endpoints for flags, rules, and prerequisites with audit entries and cascade behavior.
 - `admin-update` — add PATCH to update flag name/enabled/default_value with version bump and audit log.
+- `bulk-evaluate` — add POST `/v1/evaluate/bulk` to evaluate many flags for a single user in one request.
 
 Each task has at least 6 tests in both golden and stubbed
 

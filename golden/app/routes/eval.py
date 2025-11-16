@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
 from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite
@@ -155,3 +155,45 @@ def evaluate(payload: EvaluateRequest):
 
         return EvaluateResponse(value=flag.default_value, reason="default", matched=False, version=flag.version)
 
+class BulkEvaluateRequest(BaseModel):
+    environment: str = Field(min_length=1, max_length=100, pattern="^[a-z0-9_-]+$")
+    userKey: str = Field(min_length=1, max_length=200)
+    attributes: Dict[str, Any] = {}
+    flags: List[str] = Field(min_length=1)
+
+class BulkEvaluateItem(BaseModel):
+    flag: str
+    value: Optional[bool] = None
+    reason: str
+    matched: bool
+    version: int
+
+class BulkEvaluateResponse(BaseModel):
+    results: List[BulkEvaluateItem]
+
+@router.post("/evaluate/bulk", response_model=BulkEvaluateResponse)
+def bulk_evaluate(payload: BulkEvaluateRequest):
+    init_db()
+    if not payload.flags:
+        raise HTTPException(status_code=422, detail="flags must be non-empty")
+    results: List[BulkEvaluateItem] = []
+    for fk in payload.flags:
+        single = EvaluateRequest(environment=payload.environment, flag=fk, userKey=payload.userKey, attributes=payload.attributes)
+        try:
+            res = evaluate(single)
+            results.append(BulkEvaluateItem(flag=fk, value=res.value, reason=res.reason, matched=res.matched, version=res.version))
+        except HTTPException as e:
+            if e.status_code == 404:
+                # unknown env/flag -> respond with default semantics
+                # Try to read default if possible; otherwise value stays None
+                with get_session() as db:  # type: Session
+                    env = db.query(Environment).filter(Environment.key == payload.environment).first()
+                    if env:
+                        f = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == fk).first()
+                        if f:
+                            results.append(BulkEvaluateItem(flag=fk, value=f.default_value, reason="not_found", matched=False, version=f.version))
+                            continue
+                results.append(BulkEvaluateItem(flag=fk, value=None, reason="not_found", matched=False, version=0))
+            else:
+                raise
+    return BulkEvaluateResponse(results=results)

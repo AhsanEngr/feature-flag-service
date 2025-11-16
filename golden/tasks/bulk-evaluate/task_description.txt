@@ -1,0 +1,16 @@
+task_description: |
+  Task: Add bulk evaluation endpoint to evaluate many flags for a single user
+
+  Instructions:
+    Implement endpoint:
+      - POST /v1/evaluate/bulk
+        Body: { environment: str, userKey: str, attributes?: dict, flags: [flag_key, ...] }
+        Response: { results: [{ flag: str, value: bool, reason: str } ...] }
+    Behavior:
+      - Reuse existing evaluation logic for each flag
+      - Input validation: non-empty userKey, at least one flag
+      - Unknown flags should return default (with reason)
+      - Must be deterministic and independent across flags
+
+difficulty: medium
+
