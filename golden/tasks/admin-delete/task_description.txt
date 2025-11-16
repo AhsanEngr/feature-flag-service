@@ -1,0 +1,15 @@
+task_description: |
+  Task: Add admin delete endpoints with audits and cascades
+
+  Instructions:
+    Implement endpoints:
+      - DELETE /v1/flags/{environment}/{flag_key}
+      - DELETE /v1/flags/{environment}/{flag_key}/rules/{rule_id}
+      - DELETE /v1/flags/{environment}/{flag_key}/prerequisites/{required_flag_key}
+    Behavior:
+      - Return 200 on success, 404 if not found
+      - Deleting a flag cascades to its rules, clauses, and prerequisites
+      - Create audit entries for each delete action
+
+difficulty: medium
+
