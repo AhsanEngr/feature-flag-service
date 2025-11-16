@@ -134,6 +134,7 @@ class ClauseIn(BaseModel):
 class RuleCreate(BaseModel):
     variation_when_matched: bool
     clauses: List[ClauseIn] = Field(min_items=1, max_items=20)
+    percentage_rollout: int | None = Field(default=None, ge=0, le=100)
 
 class ClauseOut(BaseModel):
     attribute: str
@@ -163,7 +164,12 @@ def create_rule(environment: str, flag_key: str, payload: RuleCreate):
 
         current_max = db.query(Rule).filter(Rule.flag_id == flag.id).order_by(Rule.order_index.desc()).first()
         next_index = (current_max.order_index + 1) if current_max else 0
-        rule = Rule(flag_id=flag.id, order_index=next_index, variation_when_matched=payload.variation_when_matched)
+        rule = Rule(
+            flag_id=flag.id,
+            order_index=next_index,
+            variation_when_matched=payload.variation_when_matched,
+            percentage_rollout=payload.percentage_rollout,
+        )
         db.add(rule)
         db.flush()
 

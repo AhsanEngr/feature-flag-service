@@ -10,6 +10,8 @@ A small, self-contained backend that manages feature flags (creation, targeting 
 
 - `rules-eq-ne` — implement ordered rule matching with clause operators `eq`/`ne`, case-sensitivity control, admin endpoints to create/list rules, and evaluation returning `variation_when_matched` on first match.
 - `operators-in-nin` — extend clause operators with `in`/`nin` (membership and non-membership), honoring case sensitivity and rule order.
+- `operator-regex` — add `regex` operator with compile-time validation and `re.search` evaluation (case-sensitive/insensitive).
+- `percentage-rollout` — add deterministic rollout gating per rule via SHA-256 hashing of `flag_key:userKey:salt` and comparing bucket to percentage.
 
 > Check each folder under `tasks/` for the specific description (`task_description.txt`), test file, and the golden patch (`task_diff.txt`).
 

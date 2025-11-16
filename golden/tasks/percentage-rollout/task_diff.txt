@@ -1,0 +1,55 @@
+diff --git a/app/storage/models.py b/app/storage/models.py
+index 0000000..1111111 100644
+--- a/app/storage/models.py
++++ b/app/storage/models.py
+@@
+ class Flag(Base):
+@@
+-    default_value: Mapped[bool] = mapped_column(Boolean, default=False)
++    default_value: Mapped[bool] = mapped_column(Boolean, default=False)
++    salt: Mapped[str] = mapped_column(String(64), default="")
+@@
+ class Rule(Base):
+@@
+-    variation_when_matched: Mapped[bool] = mapped_column(Boolean, default=False)
++    variation_when_matched: Mapped[bool] = mapped_column(Boolean, default=False)
++    percentage_rollout: Mapped[int | None] = mapped_column(Integer, nullable=True)
+diff --git a/app/routes/admin.py b/app/routes/admin.py
+index 0000000..1111111 100644
+--- a/app/routes/admin.py
++++ b/app/routes/admin.py
+@@
+ class RuleCreate(BaseModel):
+     variation_when_matched: bool
+     clauses: List[ClauseIn] = Field(min_items=1, max_items=20)
++    percentage_rollout: int | None = Field(default=None, ge=0, le=100)
+@@
+-        rule = Rule(flag_id=flag.id, order_index=next_index, variation_when_matched=payload.variation_when_matched)
++        rule = Rule(
++            flag_id=flag.id,
++            order_index=next_index,
++            variation_when_matched=payload.variation_when_matched,
++            percentage_rollout=payload.percentage_rollout,
++        )
+diff --git a/app/routes/eval.py b/app/routes/eval.py
+index 0000000..1111111 100644
+--- a/app/routes/eval.py
++++ b/app/routes/eval.py
+@@
++import hashlib
+@@
+         for rule in rules:
+             clauses = db.query(Clause).filter(Clause.rule_id == rule.id).all()
+             all_ok = True
+@@
+-            if all_ok:
+-                return EvaluateResponse(value=bool(rule.variation_when_matched), reason="rule_match", matched=True, version=flag.version)
++            if all_ok:
++                if rule.attributes.get("percentage_rollout") is not None:
++                    base = f"{flag.key}:{payload.userKey}:{flag.salt or ''}"
++                    h = hashlib.sha256(base.encode("utf-8")).hexdigest()[:8]
++                    bucket = int(h, 16) % 100
++                    if bucket >= int(rule.percentage_rollout):
++                        continue
++                return EvaluateResponse(value=bool(rule.variation_when_matched), reason="rule_match", matched=True, version=flag.version)
+

@@ -24,6 +24,7 @@ class Flag(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     default_value: Mapped[bool] = mapped_column(Boolean, default=False)
+    salt: Mapped[str] = mapped_column(String(64), default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -37,6 +38,7 @@ class Rule(Base):
     flag_id: Mapped[int] = mapped_column(ForeignKey("flags.id"))
     order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     variation_when_matched: Mapped[bool] = mapped_column(Boolean, default=False)
+    percentage_rollout: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     flag = relationship("Flag", back_populates="rules")
     clauses: Mapped[List["Clause"]] = relationship(back_populates="rule", cascade="all, delete-orphan")

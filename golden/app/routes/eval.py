@@ -6,6 +6,7 @@ from app.storage.session import get_session, init_db
 from app.storage.models import Environment, Flag, Rule, Clause
 import re
 import json
+import hashlib
 
 router = APIRouter()
 
@@ -79,6 +80,14 @@ def evaluate(payload: EvaluateRequest):
                     all_ok = False
                     break
             if all_ok:
+                # optional percentage rollout gate
+                if rule.percentage_rollout is not None:
+                    base = f"{flag.key}:{payload.userKey}:{flag.salt or ''}"
+                    h = hashlib.sha256(base.encode("utf-8")).hexdigest()[:8]
+                    bucket = int(h, 16) % 100
+                    if bucket >= int(rule.percentage_rollout):
+                        # does not pass rollout gate -> treat as no match, continue to next rule
+                        continue
                 return EvaluateResponse(value=bool(rule.variation_when_matched), reason="rule_match", matched=True, version=flag.version)
 
         return EvaluateResponse(value=flag.default_value, reason="default", matched=False, version=flag.version)

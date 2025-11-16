@@ -1,0 +1,26 @@
+task_description: |
+  Task: Add percentage rollout gating for rules
+
+  Instructions:
+    Background:
+      Allow each rule to specify an optional `percentage_rollout` (0–100).
+      When present, a rule only matches if the user’s bucket is less than the percentage.
+      The bucket is computed deterministically as:
+
+        SHA256(f"{flag_key}:{userKey}:{salt}").hexdigest()[:8] -> int(base16) % 100
+
+      The `salt` is a string on the flag (default empty) used to change distribution.
+
+    Tested Requirements:
+      - Admin accepts `percentage_rollout` in rule creation, validates 0..100
+      - Evaluation gates matching by comparing hashed bucket to the percentage
+      - 0% never matches; 100% always matches (if clauses pass)
+      - Deterministic: same userKey and flag produce stable buckets
+
+    Technical Requirements:
+      - Add `salt` field to Flag (default empty string)
+      - Add nullable `percentage_rollout` to Rule
+      - No external calls; deterministic hashing using SHA-256
+
+difficulty: medium
+
