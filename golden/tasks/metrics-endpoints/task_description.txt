@@ -1,0 +1,16 @@
+task_description: |
+  Task: Add metrics endpoint and counters for evaluations and admin writes
+
+  Instructions:
+    - Provide GET /v1/metrics -> { evaluations_total, admin_writes_total, audits_total }
+    - Increment evaluations_total for each evaluate call
+    - Increment admin_writes_total for admin create/delete/update operations
+    - Increment audits_total when an audit entry is written
+
+  Tests cover:
+    - Metrics shape
+    - Counters increment on evaluate and admin writes
+    - Multiple increments aggregate correctly
+
+difficulty: easy
+

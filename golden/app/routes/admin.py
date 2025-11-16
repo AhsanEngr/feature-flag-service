@@ -4,11 +4,13 @@ from typing import List, Optional, Any
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
 from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite, AuditLog
+from app.metrics import metrics
 import re
 import json
 def _audit(db: Session, subject_type: str, subject_key: str, action: str, diff: dict):
     db.add(AuditLog(subject_type=subject_type, subject_key=subject_key, action=action, diff=json.dumps(diff)))
     db.commit()
+    metrics.inc("audits_total", 1)
 
 router = APIRouter()
 
@@ -53,6 +55,7 @@ def create_environment(payload: EnvironmentCreate):
         db.commit()
         db.refresh(env)
         _audit(db, "environment", env.key, "create", {"name": env.name})
+        metrics.inc("admin_writes_total", 1)
         return env
 
 @router.get("/environments", response_model=List[EnvironmentOut])
@@ -98,6 +101,7 @@ def create_flag(payload: FlagCreate):
         _audit(db, "flag", f"{env.key}:{row.key}", "create", {
             "enabled": row.enabled, "default_value": row.default_value
         })
+        metrics.inc("admin_writes_total", 1)
         return FlagOut(
             environment=env.key,
             key=row.key,
@@ -298,6 +302,7 @@ def create_rule(environment: str, flag_key: str, payload: RuleCreate):
             "variation_when_matched": rule.variation_when_matched,
             "percentage_rollout": rule.percentage_rollout
         })
+        metrics.inc("admin_writes_total", 1)
 
         clauses_out: List[ClauseOut] = []
         for c in db.query(Clause).filter(Clause.rule_id == rule.id).all():
@@ -334,6 +339,7 @@ def create_prerequisite(environment: str, flag_key: str, payload: PrereqCreate):
         _audit(db, "prerequisite", f"{env.key}:{flag.key}", "create", {
             "required_flag_key": payload.required_flag_key, "required_value": payload.required_value
         })
+        metrics.inc("admin_writes_total", 1)
         return PrereqOut(required_flag_key=payload.required_flag_key, required_value=payload.required_value)
 
 @router.get("/flags/{environment}/{flag_key}/prerequisites", response_model=List[PrereqOut])
@@ -583,6 +589,7 @@ def delete_prerequisite(environment: str, flag_key: str, required_flag_key: str)
             raise HTTPException(status_code=404, detail="Prerequisite not found")
         db.commit()
         _audit(db, "prerequisite", f"{env.key}:{flag.key}", "delete", {"required_flag_key": required_flag_key})
+        metrics.inc("admin_writes_total", 1)
         return {"ok": True}
 
 @router.delete("/flags/{environment}/{flag_key}")
@@ -604,4 +611,19 @@ def delete_flag(environment: str, flag_key: str):
         db.delete(flag)
         db.commit()
         _audit(db, "flag", f"{env.key}:{flag_key}", "delete", {})
+        metrics.inc("admin_writes_total", 1)
         return {"ok": True}
+
+class MetricsOut(BaseModel):
+    evaluations_total: int
+    admin_writes_total: int
+    audits_total: int
+
+@router.get("/metrics", response_model=MetricsOut)
+def get_metrics():
+    data = metrics.get_all()
+    return MetricsOut(
+        evaluations_total=int(data.get("evaluations_total", 0)),
+        admin_writes_total=int(data.get("admin_writes_total", 0)),
+        audits_total=int(data.get("audits_total", 0)),
+    )

@@ -1,0 +1,102 @@
+diff --git a/app/metrics.py b/app/metrics.py
+index 0000000..1111111 100644
+--- a/app/metrics.py
++++ b/app/metrics.py
+@@
++from typing import Dict
++from threading import Lock
++
++class Metrics:
++    def __init__(self) -> None:
++        self._lock = Lock()
++        self._counters: Dict[str, int] = {
++            "evaluations_total": 0,
++            "admin_writes_total": 0,
++            "audits_total": 0,
++        }
++
++    def inc(self, key: str, n: int = 1) -> None:
++        with self._lock:
++            self._counters[key] = self._counters.get(key, 0) + n
++
++    def get_all(self) -> Dict[str, int]:
++        with self._lock:
++            return dict(self._counters)
++
++metrics = Metrics()
+diff --git a/app/routes/admin.py b/app/routes/admin.py
+index 0000000..1111111 100644
+--- a/app/routes/admin.py
++++ b/app/routes/admin.py
+@@
+-from app.storage.session import get_session, init_db
++from app.storage.session import get_session, init_db
+ from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite, AuditLog
++from app.metrics import metrics
+@@
+ def _audit(db: Session, subject_type: str, subject_key: str, action: str, diff: dict):
+     db.add(AuditLog(subject_type=subject_type, subject_key=subject_key, action=action, diff=json.dumps(diff)))
+     db.commit()
++    metrics.inc("audits_total", 1)
+@@
+         _audit(db, "environment", env.key, "create", {"name": env.name})
++        metrics.inc("admin_writes_total", 1)
+         return env
+@@
+         _audit(db, "flag", f"{env.key}:{row.key}", "create", {
+             "enabled": row.enabled, "default_value": row.default_value
+         })
++        metrics.inc("admin_writes_total", 1)
+         return FlagOut(
+@@
+         _audit(db, "rule", f"{env.key}:{flag.key}#{rule.id}", "create", {
+             "variation_when_matched": rule.variation_when_matched,
+             "percentage_rollout": rule.percentage_rollout
+         })
++        metrics.inc("admin_writes_total", 1)
+@@
+         _audit(db, "prerequisite", f"{env.key}:{flag.key}", "create", {
+             "required_flag_key": payload.required_flag_key, "required_value": payload.required_value
+         })
++        metrics.inc("admin_writes_total", 1)
+         return PrereqOut(required_flag_key=payload.required_flag_key, required_value=payload.required_value)
+@@
+         _audit(db, "prerequisite", f"{env.key}:{flag.key}", "delete", {"required_flag_key": required_flag_key})
++        metrics.inc("admin_writes_total", 1)
+         return {"ok": True}
+@@
+         _audit(db, "flag", f"{env.key}:{flag_key}", "delete", {})
++        metrics.inc("admin_writes_total", 1)
+         return {"ok": True}
++
++class MetricsOut(BaseModel):
++    evaluations_total: int
++    admin_writes_total: int
++    audits_total: int
++
++@router.get("/metrics", response_model=MetricsOut)
++def get_metrics():
++    data = metrics.get_all()
++    return MetricsOut(
++        evaluations_total=int(data.get("evaluations_total", 0)),
++        admin_writes_total=int(data.get("admin_writes_total", 0)),
++        audits_total=int(data.get("audits_total", 0)),
++    )
+diff --git a/app/routes/eval.py b/app/routes/eval.py
+index 0000000..1111111 100644
+--- a/app/routes/eval.py
++++ b/app/routes/eval.py
+@@
+-from app.storage.session import get_session, init_db
++from app.storage.session import get_session, init_db
+ from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite
++from app.metrics import metrics
+@@
+-                return EvaluateResponse(value=bool(rule.variation_when_matched), reason="rule_match", matched=True, version=flag.version)
++                metrics.inc("evaluations_total", 1)
++                return EvaluateResponse(value=bool(rule.variation_when_matched), reason="rule_match", matched=True, version=flag.version)
+@@
+-        return EvaluateResponse(value=flag.default_value, reason="default", matched=False, version=flag.version)
++        metrics.inc("evaluations_total", 1)
++        return EvaluateResponse(value=flag.default_value, reason="default", matched=False, version=flag.version)
+

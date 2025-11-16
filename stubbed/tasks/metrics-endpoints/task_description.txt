@@ -1,0 +1,9 @@
+task_description: |
+  Task: Add metrics endpoint and counters for evaluations and admin writes
+
+  Implement:
+    - GET /v1/metrics -> { evaluations_total, admin_writes_total, audits_total }
+    - Counters increment on evaluate and admin actions
+
+difficulty: easy
+

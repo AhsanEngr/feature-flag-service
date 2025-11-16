@@ -4,6 +4,7 @@ from typing import Optional, Dict, Any, List
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
 from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite
+from app.metrics import metrics
 import re
 import json
 import hashlib
@@ -160,8 +161,10 @@ def evaluate(payload: EvaluateRequest):
                     if bucket >= int(rule.percentage_rollout):
                         # does not pass rollout gate -> treat as no match, continue to next rule
                         continue
+                metrics.inc("evaluations_total", 1)
                 return EvaluateResponse(value=bool(rule.variation_when_matched), reason="rule_match", matched=True, version=flag.version)
 
+        metrics.inc("evaluations_total", 1)
         return EvaluateResponse(value=flag.default_value, reason="default", matched=False, version=flag.version)
 
 class BulkEvaluateRequest(BaseModel):
