@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Optional, Any
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
 from app.storage.models import Environment, Flag, Rule, Clause, FlagPrerequisite, AuditLog
@@ -289,6 +289,149 @@ def list_audits(subject_type: str | None = None, subject_key: str | None = None,
                 created_at=r.created_at.isoformat() if r.created_at else ""
             ))
         return out
+
+class ExportClause(BaseModel):
+    attribute: str
+    op: str
+    values: List[Any] = []
+    case_sensitive: bool = False
+
+class ExportRule(BaseModel):
+    variation_when_matched: bool
+    percentage_rollout: int | None = None
+    clauses: List[ExportClause] = []
+
+class ExportFlag(BaseModel):
+    key: str
+    name: str
+    enabled: bool
+    default_value: Optional[bool]
+    salt: Optional[str] = None
+    rules: List[ExportRule] = []
+    prerequisites: List["PrereqOut"] = []
+
+class ExportEnv(BaseModel):
+    key: str
+    name: str
+    flags: List[ExportFlag] = []
+
+class ExportOut(BaseModel):
+    environments: List[ExportEnv]
+
+@router.get("/export", response_model=ExportOut)
+def export_config(environment: Optional[str] = None):
+    init_db()
+    with get_session() as db:
+        env_q = db.query(Environment)
+        if environment:
+            env_q = env_q.filter(Environment.key == environment)
+        envs = env_q.all()
+        out_envs: List[dict] = []
+        for e in envs:
+            flags = db.query(Flag).filter(Flag.environment_id == e.id).all()
+            flag_items: List[dict] = []
+            for f in flags:
+                rules = db.query(Rule).filter(Rule.flag_id == f.id).all()
+                prereqs = db.query(FlagPrerequisite).filter(FlagPrerequisite.flag_id == f.id).all()
+                rule_items = []
+                for r in rules:
+                    clauses = db.query(Clause).filter(Clause.rule_id == r.id).all()
+                    rule_items.append({
+                        "variation_when_matched": r.variation_when_matched,
+                        "percentage_rollout": r.percentage_rollout,
+                        "clauses": [{
+                            "attribute": c.attribute,
+                            "op": c.op,
+                            "values": json.loads(c.values),
+                            "case_sensitive": bool(c.case_sensitive),
+                        } for c in clauses]
+                    })
+                flag_items.append({
+                    "key": f.key,
+                    "name": f.name,
+                    "enabled": f.enabled,
+                    "default_value": f.default_value,
+                    "salt": getattr(f, "salt", None),
+                    "rules": rule_items,
+                    "prerequisites": [{
+                        "required_flag_key": p.required_flag_key, "required_value": p.required_value
+                    } for p in prereqs]
+                })
+            out_envs.append({"key": e.key, "name": e.name, "flags": flag_items})
+        return {"environments": out_envs}
+
+class ImportClause(BaseModel):
+    attribute: str
+    op: str
+    values: List[Any] = []
+    case_sensitive: bool = False
+
+class ImportRule(BaseModel):
+    variation_when_matched: bool
+    percentage_rollout: int | None = None
+    clauses: List[ImportClause] = []
+
+class ImportPrereq(BaseModel):
+    required_flag_key: str
+    required_value: bool
+
+class ImportFlag(BaseModel):
+    key: str
+    name: str
+    enabled: bool
+    default_value: Optional[bool] = None
+    salt: Optional[str] = None
+    rules: List[ImportRule] = []
+    prerequisites: List[ImportPrereq] = []
+
+class ImportEnv(BaseModel):
+    key: str
+    name: str
+    flags: List[ImportFlag] = []
+
+class ImportIn(BaseModel):
+    environments: List[ImportEnv]
+
+@router.post("/import")
+def import_config(payload: ImportIn):
+    init_db()
+    with get_session() as db:
+        for e in payload.environments:
+            env = db.query(Environment).filter(Environment.key == e.key).first()
+            if not env:
+                env = Environment(key=e.key, name=e.name)
+                db.add(env); db.commit(); db.refresh(env)
+            else:
+                env.name = e.name; db.commit()
+            for f in e.flags:
+                row = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == f.key).first()
+                if not row:
+                    row = Flag(environment_id=env.id, key=f.key, name=f.name,
+                               enabled=f.enabled, default_value=bool(f.default_value) if f.default_value is not None else False)
+                    db.add(row); db.commit(); db.refresh(row)
+                else:
+                    row.name = f.name; row.enabled = f.enabled; row.default_value = bool(f.default_value) if f.default_value is not None else False
+                    db.commit()
+                if getattr(f, "salt", None):
+                    try:
+                        setattr(row, "salt", f.salt)
+                        db.commit()
+                    except Exception:
+                        pass
+                for r in f.rules:
+                    exists = db.query(Rule).filter(Rule.flag_id == row.id, Rule.variation_when_matched == r.variation_when_matched, Rule.percentage_rollout == r.percentage_rollout).first()
+                    if not exists:
+                        rule = Rule(flag_id=row.id, variation_when_matched=r.variation_when_matched, percentage_rollout=r.percentage_rollout)
+                        db.add(rule); db.commit(); db.refresh(rule)
+                        for c in r.clauses:
+                            db.add(Clause(rule_id=rule.id, attribute=c.attribute, op=c.op, values=json.dumps(c.values), case_sensitive=getattr(c, "case_sensitive", False)))
+                        db.commit()
+                for p in f.prerequisites:
+                    exists_p = db.query(FlagPrerequisite).filter(FlagPrerequisite.flag_id == row.id, FlagPrerequisite.required_flag_key == p.required_flag_key, FlagPrerequisite.required_value == p.required_value).first()
+                    if not exists_p:
+                        db.add(FlagPrerequisite(flag_id=row.id, required_flag_key=p.required_flag_key, required_value=p.required_value))
+                        db.commit()
+        return {"ok": True}
 
 @router.get("/flags/{environment}/{flag_key}/rules", response_model=List[RuleOut])
 def list_rules(environment: str, flag_key: str):

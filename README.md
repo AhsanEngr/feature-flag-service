@@ -13,6 +13,9 @@ A small, self-contained backend that manages feature flags (creation, targeting 
 - `operator-regex` — add `regex` operator with compile-time validation and `re.search` evaluation (case-sensitive/insensitive).
 - `percentage-rollout` — add deterministic rollout gating per rule via SHA-256 hashing of `flag_key:userKey:salt` and comparing bucket to percentage.
 - `prerequisites` — add flag prerequisites with admin endpoints, depth-limited evaluation (≤3), and cycle detection; unmet prerequisites short-circuit to default.
+- `audit-logging` — add audit log model, record admin writes (environment/flag/rule/prerequisite), and expose `/v1/audits` with filters.
+
+Each task has at least 6 tests in both golden and stubbed
 
 > Check each folder under `tasks/` for the specific description (`task_description.txt`), test file, and the golden patch (`task_diff.txt`).
 

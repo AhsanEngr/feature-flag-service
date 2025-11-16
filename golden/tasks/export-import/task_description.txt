@@ -1,0 +1,21 @@
+task_description: |
+  Task: Add export/import endpoints for configuration
+
+  Instructions:
+    Background:
+      Provide endpoints to export current configuration and import a provided configuration:
+        - GET /v1/export -> JSON with environments, flags (incl. salt), rules (incl. percentage_rollout, clauses), and prerequisites
+        - POST /v1/import -> applies configuration; upsert semantics for environments and flags; append rules/prereqs if not present
+
+    Tested Requirements:
+      - Export includes all current objects in deterministic structure
+      - Import round-trips an exported payload
+      - Import is idempotent (no duplicate rules/prereqs created on repeat)
+      - Optional filters (environment key) on export
+
+    Technical Requirements:
+      - Deterministic, no external calls
+      - Reasonable performance for small configs
+
+difficulty: medium
+

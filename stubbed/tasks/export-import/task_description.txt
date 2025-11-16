@@ -1,0 +1,14 @@
+task_description: |
+  Task: Add export/import endpoints for configuration
+
+  Instructions:
+    Implement endpoints:
+      - GET /v1/export -> returns environments with flags, rules, prerequisites
+      - POST /v1/import -> applies configuration (idempotent)
+
+  Expected Behavior:
+    - Export returns deterministic structure
+    - Import round-trips exported payload and is idempotent
+
+difficulty: medium
+
