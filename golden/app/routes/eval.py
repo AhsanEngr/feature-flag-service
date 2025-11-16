@@ -3,7 +3,8 @@ from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
-from app.storage.models import Environment, Flag
+from app.storage.models import Environment, Flag, Rule, Clause
+import json
 
 router = APIRouter()
 
@@ -32,6 +33,41 @@ def evaluate(payload: EvaluateRequest):
 
         if not flag.enabled:
             return EvaluateResponse(value=flag.default_value, reason="flag_disabled", matched=False, version=flag.version)
+
+        # Evaluate ordered rules with eq/ne clauses
+        rules = db.query(Rule).filter(Rule.flag_id == flag.id).order_by(Rule.order_index.asc()).all()
+        attrs = payload.attributes or {}
+
+        def get_attr_value(name: str) -> str | None:
+            val = attrs.get(name)
+            if val is None:
+                return None
+            return str(val)
+
+        for rule in rules:
+            clauses = db.query(Clause).filter(Clause.rule_id == rule.id).all()
+            all_ok = True
+            for cl in clauses:
+                av = get_attr_value(cl.attribute)
+                if av is None:
+                    all_ok = False
+                    break
+                values = json.loads(cl.values)
+                if not cl.case_sensitive:
+                    av_cmp = av.lower()
+                else:
+                    av_cmp = av
+                if cl.op == "eq":
+                    ok = av_cmp in values
+                elif cl.op == "ne":
+                    ok = av_cmp not in values
+                else:
+                    ok = False
+                if not ok:
+                    all_ok = False
+                    break
+            if all_ok:
+                return EvaluateResponse(value=bool(rule.variation_when_matched), reason="rule_match", matched=True, version=flag.version)
 
         return EvaluateResponse(value=flag.default_value, reason="default", matched=False, version=flag.version)
 

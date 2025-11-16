@@ -1,6 +1,7 @@
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from sqlalchemy import Integer, String, Boolean, DateTime, ForeignKey
+from sqlalchemy import Integer, String, Boolean, DateTime, ForeignKey, Text
 from datetime import datetime
+from typing import List
 
 class Base(DeclarativeBase):
     pass
@@ -28,4 +29,26 @@ class Flag(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     environment = relationship("Environment", back_populates="flags")
+    rules: Mapped[List["Rule"]] = relationship(back_populates="flag", cascade="all, delete-orphan", order_by="Rule.order_index.asc()")
+
+class Rule(Base):
+    __tablename__ = "rules"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    flag_id: Mapped[int] = mapped_column(ForeignKey("flags.id"))
+    order_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    variation_when_matched: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    flag = relationship("Flag", back_populates="rules")
+    clauses: Mapped[List["Clause"]] = relationship(back_populates="rule", cascade="all, delete-orphan")
+
+class Clause(Base):
+    __tablename__ = "clauses"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    rule_id: Mapped[int] = mapped_column(ForeignKey("rules.id"))
+    attribute: Mapped[str] = mapped_column(String(100), nullable=False)
+    op: Mapped[str] = mapped_column(String(10), nullable=False)  # eq, ne
+    values: Mapped[str] = mapped_column(Text, nullable=False)    # JSON-encoded list
+    case_sensitive: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    rule = relationship("Rule", back_populates="clauses")
 

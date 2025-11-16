@@ -1,0 +1,27 @@
+task_description: |
+  Task: Implement rule matching with eq/ne clauses
+
+  Instructions:
+    Background:
+      Add ordered rules to flags. Each rule has one or more clauses.
+      A clause matches when the user attribute, compared by operator to a list of values, is satisfied.
+      Supported operators in this task: eq, ne. Case sensitivity is configurable per clause.
+
+    Tested Requirements:
+      - Admin endpoints:
+        * POST /v1/flags/{environment}/{flag_key}/rules to create a rule with clauses
+        * GET /v1/flags/{environment}/{flag_key}/rules to list rules in order
+      - Evaluation endpoint:
+        * POST /v1/evaluate applies rules in order and returns variation_when_matched on first match
+        * If no rule matches or flag disabled, return default_value
+
+    Expected Functionality:
+      - Clause ops: eq (attribute equals any value), ne (attribute not equal to all values)
+      - Case-insensitive compare when case_sensitive=false (values normalized on write, attribute lowercased at eval)
+      - Bounds: values list size 1..100
+
+    Technical Requirements:
+      - Deterministic, offline-friendly. No network calls.
+      - Strict validation for inputs.
+
+difficulty: medium

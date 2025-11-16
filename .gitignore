@@ -11,6 +11,7 @@ venv/
 ENV/
 env/
 
+*.sqlite
 # Testing
 .pytest_cache/
 .coverage

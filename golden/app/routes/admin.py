@@ -3,7 +3,8 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
-from app.storage.models import Environment, Flag
+from app.storage.models import Environment, Flag, Rule, Clause
+import json
 
 router = APIRouter()
 
@@ -122,4 +123,83 @@ def get_flag(environment: str, flag_key: str):
             default_value=row.default_value,
             version=row.version,
         )
+
+class ClauseIn(BaseModel):
+    attribute: str = Field(min_length=1, max_length=100, pattern="^[A-Za-z0-9_.-]+$")
+    op: str = Field(pattern="^(eq|ne)$")
+    values: List[str] = Field(min_items=1, max_items=100)
+    case_sensitive: bool = False
+
+class RuleCreate(BaseModel):
+    variation_when_matched: bool
+    clauses: List[ClauseIn] = Field(min_items=1, max_items=20)
+
+class ClauseOut(BaseModel):
+    attribute: str
+    op: str
+    values: List[str]
+    case_sensitive: bool
+
+class RuleOut(BaseModel):
+    id: int
+    order_index: int
+    variation_when_matched: bool
+    clauses: List[ClauseOut]
+
+def _normalize_values(values: List[str], case_sensitive: bool) -> List[str]:
+    return values if case_sensitive else [v.lower() for v in values]
+
+@router.post("/flags/{environment}/{flag_key}/rules", response_model=RuleOut)
+def create_rule(environment: str, flag_key: str, payload: RuleCreate):
+    init_db()
+    with get_session() as db:
+        env = db.query(Environment).filter(Environment.key == environment).first()
+        if not env:
+            raise HTTPException(status_code=404, detail="Environment not found")
+        flag = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == flag_key).first()
+        if not flag:
+            raise HTTPException(status_code=404, detail="Flag not found")
+
+        current_max = db.query(Rule).filter(Rule.flag_id == flag.id).order_by(Rule.order_index.desc()).first()
+        next_index = (current_max.order_index + 1) if current_max else 0
+        rule = Rule(flag_id=flag.id, order_index=next_index, variation_when_matched=payload.variation_when_matched)
+        db.add(rule)
+        db.flush()
+
+        for c in payload.clauses:
+            values = _normalize_values(c.values, c.case_sensitive)
+            db.add(Clause(
+                rule_id=rule.id,
+                attribute=c.attribute,
+                op=c.op,
+                values=json.dumps(values),
+                case_sensitive=c.case_sensitive,
+            ))
+        db.commit()
+        db.refresh(rule)
+
+        clauses_out: List[ClauseOut] = []
+        for c in db.query(Clause).filter(Clause.rule_id == rule.id).all():
+            clauses_out.append(ClauseOut(attribute=c.attribute, op=c.op, values=json.loads(c.values), case_sensitive=c.case_sensitive))
+
+        return RuleOut(id=rule.id, order_index=rule.order_index, variation_when_matched=rule.variation_when_matched, clauses=clauses_out)
+
+@router.get("/flags/{environment}/{flag_key}/rules", response_model=List[RuleOut])
+def list_rules(environment: str, flag_key: str):
+    init_db()
+    with get_session() as db:
+        env = db.query(Environment).filter(Environment.key == environment).first()
+        if not env:
+            raise HTTPException(status_code=404, detail="Environment not found")
+        flag = db.query(Flag).filter(Flag.environment_id == env.id, Flag.key == flag_key).first()
+        if not flag:
+            raise HTTPException(status_code=404, detail="Flag not found")
+        rules = db.query(Rule).filter(Rule.flag_id == flag.id).order_by(Rule.order_index.asc()).all()
+        out: List[RuleOut] = []
+        for r in rules:
+            clauses_out: List[ClauseOut] = []
+            for c in db.query(Clause).filter(Clause.rule_id == r.id).all():
+                clauses_out.append(ClauseOut(attribute=c.attribute, op=c.op, values=json.loads(c.values), case_sensitive=c.case_sensitive))
+            out.append(RuleOut(id=r.id, order_index=r.order_index, variation_when_matched=r.variation_when_matched, clauses=clauses_out))
+        return out
 

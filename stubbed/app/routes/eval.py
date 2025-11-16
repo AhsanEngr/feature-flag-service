@@ -37,6 +37,5 @@ def evaluate(payload: EvaluateRequest):
         if not flag.enabled:
             return EvaluateResponse(value=flag.default_value, reason="flag_disabled", matched=False, version=flag.version)
 
-        # No rules yet; default behavior
         return EvaluateResponse(value=flag.default_value, reason="default", matched=False, version=flag.version)
 
