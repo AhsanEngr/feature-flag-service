@@ -4,6 +4,7 @@ from typing import Optional, Dict, Any
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
 from app.storage.models import Environment, Flag, Rule, Clause
+import re
 import json
 
 router = APIRouter()
@@ -65,6 +66,13 @@ def evaluate(payload: EvaluateRequest):
                     ok = av_cmp in values
                 elif cl.op == "nin":
                     ok = av_cmp not in values
+                elif cl.op == "regex":
+                    try:
+                        flags = 0 if cl.case_sensitive else re.IGNORECASE
+                        compiled = [re.compile(str(pat), flags=flags) for pat in values]
+                        ok = any(rx.search(av) is not None for rx in compiled)
+                    except re.error:
+                        ok = False
                 else:
                     ok = False
                 if not ok:

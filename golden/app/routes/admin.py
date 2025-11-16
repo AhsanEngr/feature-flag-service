@@ -4,6 +4,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 from app.storage.session import get_session, init_db
 from app.storage.models import Environment, Flag, Rule, Clause
+import re
 import json
 
 router = APIRouter()
@@ -126,7 +127,7 @@ def get_flag(environment: str, flag_key: str):
 
 class ClauseIn(BaseModel):
     attribute: str = Field(min_length=1, max_length=100, pattern="^[A-Za-z0-9_.-]+$")
-    op: str = Field(pattern="^(eq|ne|in|nin)$")
+    op: str = Field(pattern="^(eq|ne|in|nin|regex)$")
     values: List[str] = Field(min_items=1, max_items=100)
     case_sensitive: bool = False
 
@@ -167,7 +168,20 @@ def create_rule(environment: str, flag_key: str, payload: RuleCreate):
         db.flush()
 
         for c in payload.clauses:
-            values = _normalize_values(c.values, c.case_sensitive)
+            vals = list(c.values)
+            # Validate regex patterns if requested
+            if c.op == "regex":
+                for pat in vals:
+                    if not isinstance(pat, str) or len(pat) > 512:
+                        raise HTTPException(status_code=422, detail="Invalid regex pattern length")
+                    try:
+                        flags = 0 if c.case_sensitive else re.IGNORECASE
+                        re.compile(pat, flags=flags)
+                    except re.error as e:
+                        raise HTTPException(status_code=422, detail=f"Invalid regex pattern: {pat}")
+                values = vals  # store as-is for regex
+            else:
+                values = _normalize_values(vals, c.case_sensitive)
             db.add(Clause(
                 rule_id=rule.id,
                 attribute=c.attribute,

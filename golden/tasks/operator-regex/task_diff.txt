@@ -1,0 +1,69 @@
+diff --git a/app/routes/admin.py b/app/routes/admin.py
+index 0000000..1111111 100644
+--- a/app/routes/admin.py
++++ b/app/routes/admin.py
+@@
+-from app.storage.session import get_session, init_db
+-from app.storage.models import Environment, Flag, Rule, Clause
++from app.storage.session import get_session, init_db
++from app.storage.models import Environment, Flag, Rule, Clause
++import re
+@@
+ class ClauseIn(BaseModel):
+     attribute: str = Field(min_length=1, max_length=100, pattern="^[A-Za-z0-9_.-]+$")
+-    op: str = Field(pattern="^(eq|ne|in|nin)$")
++    op: str = Field(pattern="^(eq|ne|in|nin|regex)$")
+     values: List[str] = Field(min_items=1, max_items=100)
+     case_sensitive: bool = False
+@@
+         for c in payload.clauses:
+-            values = _normalize_values(c.values, c.case_sensitive)
+-            db.add(Clause(
+-                rule_id=rule.id,
+-                attribute=c.attribute,
+-                op=c.op,
+-                values=json.dumps(values),
+-                case_sensitive=c.case_sensitive,
+-            ))
++            vals = list(c.values)
++            if c.op == "regex":
++                for pat in vals:
++                    if not isinstance(pat, str) or len(pat) > 512:
++                        raise HTTPException(status_code=422, detail="Invalid regex pattern length")
++                    try:
++                        flags = 0 if c.case_sensitive else re.IGNORECASE
++                        re.compile(pat, flags=flags)
++                    except re.error as e:
++                        raise HTTPException(status_code=422, detail=f"Invalid regex pattern: {pat}")
++                values = vals
++            else:
++                values = _normalize_values(vals, c.case_sensitive)
++            db.add(Clause(
++                rule_id=rule.id,
++                attribute=c.attribute,
++                op=c.op,
++                values=json.dumps(values),
++                case_sensitive=c.case_sensitive,
++            ))
+diff --git a/app/routes/eval.py b/app/routes/eval.py
+index 0000000..1111111 100644
+--- a/app/routes/eval.py
++++ b/app/routes/eval.py
+@@
+                 if cl.op == "eq":
+                     ok = av_cmp in values
+                 elif cl.op == "ne":
+                     ok = av_cmp not in values
+                 elif cl.op == "in":
+                     ok = av_cmp in values
+                 elif cl.op == "nin":
+                     ok = av_cmp not in values
++                elif cl.op == "regex":
++                    try:
++                        flags = 0 if cl.case_sensitive else re.IGNORECASE
++                        ok = any(re.search(pat, av, flags=flags) is not None for pat in values)
++                    except re.error:
++                        ok = False
+                 else:
+                     ok = False
+

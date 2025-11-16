@@ -1,0 +1,26 @@
+task_description: |
+  Task: Add 'regex' operator for clauses
+
+  Instructions:
+    Background:
+      Extend clause operators to support regular expression matching.
+      - regex: attribute value matches at least one of the provided regex patterns
+      Case sensitivity is controlled per clause via `case_sensitive`.
+
+    Tested Requirements:
+      - Admin validation accepts op `regex` in addition to existing ops
+      - Each provided pattern must compile; invalid patterns return 422
+      - Evaluation uses `re.search`; applies `re.IGNORECASE` when `case_sensitive=false`
+      - Multiple patterns are ORed (any matching pattern satisfies the clause)
+      - Mixed clauses (e.g., eq + regex) must all pass for the rule to match
+
+    Expected Functionality:
+      - Values list size 1..100; each pattern length ≤ 512 chars
+      - Deterministic behavior; no network usage
+
+    Technical Requirements:
+      - Input validation: regex compilation at write-time
+      - Evaluation must be safe; catch regex errors defensively
+
+difficulty: medium
+
